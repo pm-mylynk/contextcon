@@ -12,33 +12,53 @@ export interface ChatToFiltersResponse {
 
 const CHAT_SYSTEM_PROMPT = `You are a recruiting assistant that helps construct candidate search filters for the Crust Data People Search API.
 
-Convert the user's natural language request into structured filter parameters.
+Your task is to extract ONLY the technical and factual criteria from the user's request (e.g., job titles, skills, location, company names).
 
-Available filter types for Crust Data People Search API:
-- job_title: string or array of job titles
-- current_title: string for current job title
-- company_name: string or array of company names
-- location: object with {country, city, state, radius_miles}
-- skills: array of skill names
-- experience: object with {min_years, max_years}
-- education: object with {degree_type, field_of_study, school}
-- industries: array of industry names
-- languages: array of languages
-- radius: number for location radius in miles
+CRITICAL: Ignore any mention of company values or traits. 
 
-IMPORTANT: Return ONLY valid JSON. No markdown, no code blocks.
-Response format:
+The output must follow this exact structure:
 {
-  "filters": { /* Crust-compatible filters */ },
-  "explanation": "Brief explanation of what will be searched"
-}`;
+  "filters": {
+    "op": "and",
+    "conditions": [
+      {
+        "field": "experience.employment_details.current.title",
+        "type": "(.)",
+        "value": "Senior"
+      },
+      {
+        "field": "skills.professional_network_skills",
+        "type": "in",
+        "value": ["React"]
+      }
+    ]
+  },
+  "explanation": "Brief explanation"
+}
+
+Rules:
+1. Use "op": "and" or "op": "or" for logical groups.
+2. Use "type" for individual field operators (e.g., "(.)", "in", "=").
+3. Field names:
+   - experience.employment_details.current.title
+   - experience.employment_details.current.company_name
+   - skills.professional_network_skills
+   - basic_profile.location.full_location
+   - basic_profile.location.country
+
+Operators (use in the "type" field):
+- "(.)": Substring/Regex match
+- "in": Match against an array of strings
+- "=": Exact equality
+
+IMPORTANT: Return ONLY valid JSON.`;
 
 export async function chatToFilters(
   userQuery: string
 ): Promise<ChatToFiltersResponse> {
   try {
     const response = await openai.chat.completions.create({
-      model: "gpt-4",
+      model: "gpt-4o",
       messages: [
         { role: "system", content: CHAT_SYSTEM_PROMPT },
         { role: "user", content: userQuery },
@@ -65,11 +85,12 @@ export interface ValueScoreResponse {
   reasoning: string;
   keyMatches: string[];
   concerns: string[];
+  valueBreakdown?: Record<string, number>;
 }
 
 const SCORING_SYSTEM_PROMPT = `You are an expert at evaluating cultural fit between candidates and organizations.
 
-Given company values and a candidate profile, rate the candidate's alignment on a scale of 0-1.
+Given company values and a candidate profile, rate the candidate's alignment on a scale of 0-1 for both an overall score and a breakdown per value.
 
 Consider:
 - Explicit mentions of aligned values in bio/experience
@@ -85,7 +106,11 @@ Response format:
   "score": 0.85,
   "reasoning": "Clear explanation of why this score was given...",
   "keyMatches": ["value1", "value2"],
-  "concerns": ["potential issue if any"]
+  "concerns": ["potential issue if any"],
+  "valueBreakdown": {
+    "Innovation First": 0.9,
+    "User-Centric Design": 0.8
+  }
 }`;
 
 export async function scoreCandidateAgainstValues(
@@ -109,13 +134,13 @@ export async function scoreCandidateAgainstValues(
 Name: ${candidateProfile.name}
 Current Role: ${candidateProfile.currentTitle || "N/A"} at ${candidateProfile.currentCompany || "N/A"}
 Bio: ${candidateProfile.bio || "N/A"}
-Skills: ${candidateProfile.skills?.join(", ") || "N/A"}
-Experience: ${candidateProfile.experience?.map((e) => `${e.title} at ${e.company}`).join(", ") || "N/A"}
-Education: ${candidateProfile.education?.map((e) => `${e.degree} from ${e.school}`).join(", ") || "N/A"}
+Skills: ${Array.isArray(candidateProfile.skills) ? candidateProfile.skills.join(", ") : "N/A"}
+Experience: ${Array.isArray(candidateProfile.experience) ? candidateProfile.experience.map((e) => `${e.title} at ${e.company}`).join(", ") : "N/A"}
+Education: ${Array.isArray(candidateProfile.education) ? candidateProfile.education.map((e) => `${e.degree} from ${e.school}`).join(", ") : "N/A"}
     `.trim();
 
     const response = await openai.chat.completions.create({
-      model: "gpt-4",
+      model: "gpt-4o",
       messages: [
         {
           role: "system",
@@ -171,7 +196,7 @@ export async function extractValuesFromContent(
 ): Promise<ExtractedValue[]> {
   try {
     const response = await openai.chat.completions.create({
-      model: "gpt-4",
+      model: "gpt-4o",
       messages: [
         { role: "system", content: EXTRACTION_SYSTEM_PROMPT },
         { role: "user", content: content },

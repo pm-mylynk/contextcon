@@ -43,13 +43,13 @@ For each candidate, GPT-4 evaluates:
 
 ### UI Framework
 - **Primary**: shadcn/ui for all components
-- **Future**: OpenUI for dynamic component generation (post-MVP)
-- **Styling**: Tailwind CSS, keep it minimal and clean
+- **Styling**: Tailwind CSS
+- **Persistence**: Temporary **database-less mode** using `localStorage` for rapid prototyping.
 
-### Database
-- **ORM**: Prisma
+### Database (Currently Bypassed)
+- **ORM**: Prisma (Setup available but currently disabled/ditched)
 - **Provider**: PostgreSQL
-- **Key Models**: User, CompanyValue, Search, Candidate
+- **Note**: The app currently operates without a database. Search results are in-memory and company values are stored in browser `localStorage`.
 
 ### API Integration
 - **Crust Data**:

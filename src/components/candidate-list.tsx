@@ -1,9 +1,10 @@
 "use client";
 
 import { CandidateCard, Candidate } from "./candidate-card";
-import { Card, CardContent } from "@/components/ui/card";
+import { EliteCard } from "@/components/ui/elite-card";
+import { EliteButton } from "@/components/ui/elite-button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Trophy, Users, TrendingUp } from "lucide-react";
+import { Users, SearchX } from "lucide-react";
 
 interface CandidateListProps {
   candidates: Candidate[];
@@ -14,20 +15,24 @@ interface CandidateListProps {
 export function CandidateList({ candidates, isLoading, total }: CandidateListProps) {
   if (isLoading) {
     return (
-      <div className="space-y-4">
+      <div className="space-y-6">
         {[1, 2, 3].map((i) => (
-          <Card key={i}>
-            <CardContent className="p-6">
-              <div className="flex items-start gap-4">
-                <Skeleton className="h-14 w-14 rounded-full" />
-                <div className="flex-1 space-y-2">
-                  <Skeleton className="h-6 w-48" />
-                  <Skeleton className="h-4 w-64" />
-                  <Skeleton className="h-20 w-full" />
+          <EliteCard key={i} className="p-8">
+            <div className="flex items-start gap-6">
+              <Skeleton className="h-20 w-20 rounded-full bg-surface-high/50" />
+              <div className="flex-1 space-y-4">
+                <div className="space-y-2">
+                  <Skeleton className="h-8 w-64 bg-surface-high/50" />
+                  <Skeleton className="h-5 w-48 bg-surface-high/50" />
                 </div>
+                <div className="flex gap-3">
+                  <Skeleton className="h-6 w-24 rounded-full bg-surface-high/50" />
+                  <Skeleton className="h-6 w-32 rounded-full bg-surface-high/50" />
+                </div>
+                <Skeleton className="h-24 w-full rounded-xl bg-surface-high/50 mt-6" />
               </div>
-            </CardContent>
-          </Card>
+            </div>
+          </EliteCard>
         ))}
       </div>
     );
@@ -35,74 +40,33 @@ export function CandidateList({ candidates, isLoading, total }: CandidateListPro
 
   if (candidates.length === 0) {
     return (
-      <Card>
-        <CardContent className="flex flex-col items-center justify-center py-16">
-          <Users className="h-16 w-16 text-muted-foreground mb-4" />
-          <h3 className="text-lg font-semibold mb-2">No Candidates Found</h3>
-          <p className="text-sm text-muted-foreground text-center max-w-md">
-            Try adjusting your search criteria or filters to find more candidates.
-          </p>
-        </CardContent>
-      </Card>
+      <EliteCard className="flex flex-col items-center justify-center py-24 text-center border-dashed border-2 border-border/20 bg-transparent shadow-none">
+        <div className="h-20 w-20 rounded-full bg-surface-low flex items-center justify-center mb-6">
+          <SearchX className="h-10 w-10 text-muted-foreground/50" />
+        </div>
+        <h3 className="editorial-headline text-foreground mb-3">No Talent Profiles Found</h3>
+        <p className="text-lg text-muted-foreground max-w-md mx-auto mb-8">
+          The current parameters did not yield candidates that meet both the technical threshold and your organizational value set.
+        </p>
+        <EliteButton variant="secondary" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}>
+          Adjust Discovery Parameters
+        </EliteButton>
+      </EliteCard>
     );
   }
 
   return (
-    <div className="space-y-6">
-      {/* Summary Stats */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <Card>
-          <CardContent className="p-4 flex items-center gap-3">
-            <div className="h-10 w-10 rounded-full bg-primary/10 flex items-center justify-center">
-              <Trophy className="h-5 w-5 text-primary" />
-            </div>
-            <div>
-              <p className="text-sm text-muted-foreground">Top Match</p>
-              <p className="text-2xl font-bold">
-                {Math.round((candidates[0]?.valueScore || 0) * 100)}%
-              </p>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardContent className="p-4 flex items-center gap-3">
-            <div className="h-10 w-10 rounded-full bg-primary/10 flex items-center justify-center">
-              <Users className="h-5 w-5 text-primary" />
-            </div>
-            <div>
-              <p className="text-sm text-muted-foreground">Showing</p>
-              <p className="text-2xl font-bold">
-                {candidates.length}
-              </p>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardContent className="p-4 flex items-center gap-3">
-            <div className="h-10 w-10 rounded-full bg-primary/10 flex items-center justify-center">
-              <TrendingUp className="h-5 w-5 text-primary" />
-            </div>
-            <div>
-              <p className="text-sm text-muted-foreground">Total Found</p>
-              <p className="text-2xl font-bold">{total || candidates.length}</p>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Candidates */}
-      <div className="space-y-4">
+    <div className="space-y-8">
+      <div className="space-y-6">
         {candidates.map((candidate) => (
           <CandidateCard key={candidate.id} candidate={candidate} />
         ))}
       </div>
 
       {total && total > candidates.length && (
-        <div className="text-center py-4">
-          <p className="text-sm text-muted-foreground">
-            Showing top {candidates.length} of {total} candidates ranked by value match
+        <div className="text-center py-8">
+          <p className="metadata-label">
+            Limiting View to Top {candidates.length} Matches • {total - candidates.length} Below Threshold
           </p>
         </div>
       )}

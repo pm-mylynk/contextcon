@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { crustData, CrustPerson } from "@/lib/crust-data";
 import { chatToFilters, scoreCandidateAgainstValues } from "@/lib/openai";
-import { prisma } from "@/lib/prisma";
 
 interface SearchRequest {
   query: string;
   userId?: string;
+  companyValues?: Array<{ title: string; content: string }>;
 }
 
 interface CandidateWithScore extends CrustPerson {
@@ -17,7 +17,7 @@ interface CandidateWithScore extends CrustPerson {
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
-    const { query, userId }: SearchRequest = body;
+    const { query, companyValues: providedValues }: SearchRequest = body;
 
     if (!query || typeof query !== "string") {
       return NextResponse.json(
@@ -28,9 +28,11 @@ export async function POST(request: NextRequest) {
 
     // Step 1: Convert chat query to filters
     const { filters, explanation } = await chatToFilters(query);
+    console.log("Generated Filters:", JSON.stringify(filters, null, 2));
 
     // Step 2: Search candidates using Crust Data
     const searchResults = await crustData.searchPeople(filters, 50);
+    console.log(`Found ${searchResults.data?.length || 0} candidates`);
 
     if (!searchResults.data || searchResults.data.length === 0) {
       return NextResponse.json({
@@ -39,60 +41,75 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    // Step 3: Get company values for scoring (if user provided)
-    let companyValues: Array<{ title: string; content: string }> = [];
-    if (userId) {
-      const storedValues = await prisma.companyValue.findMany({
-        where: { userId },
-        orderBy: { createdAt: "desc" },
-      });
-      companyValues = storedValues.map((v) => ({
-        title: v.title,
-        content: v.content,
-      }));
-    }
+    // Step 4: Get company values for scoring
+    const companyValues = providedValues || [];
 
-    // Step 4: Enrich all candidates
-    const personIds = searchResults.data
-      .map((p) => p.id)
-      .filter((id): id is string => !!id);
-
-    const enrichedResults = await crustData.enrichBatch(personIds);
-
-    // Step 5: Score candidates against values and rank
+    // Step 5: Score and Map candidates directly from search results
+    const BATCH_SIZE = 10;
     const candidatesWithScores: CandidateWithScore[] = [];
 
-    for (let i = 0; i < enrichedResults.length; i++) {
-      const result = enrichedResults[i];
-      if (result.status === "fulfilled" && result.value) {
-        const enriched = result.value;
-
-        // Score if we have company values
-        if (companyValues.length > 0) {
-          try {
-            const scoreResult = await scoreCandidateAgainstValues(companyValues, {
-              name: enriched.name?.full_name || `${enriched.name?.first_name || ""} ${enriched.name?.last_name || ""}`.trim(),
-              bio: enriched.bio,
-              currentTitle: enriched.current_title,
-              currentCompany: enriched.current_company,
-              experience: enriched.experience,
-              education: enriched.education,
-              skills: enriched.skills,
+    for (let i = 0; i < searchResults.data.length; i += BATCH_SIZE) {
+      const batch = searchResults.data.slice(i, i + BATCH_SIZE);
+      const batchPromises = batch.map(async (enriched) => {
+        try {
+          const currentPos = enriched.experience?.employment_details?.current?.[0];
+          
+          // Score logic
+          let scoreResult = { score: 0, reasoning: "No values provided for scoring" };
+          if (companyValues.length > 0 && (enriched.basic_profile || enriched.experience)) {
+            scoreResult = await scoreCandidateAgainstValues(companyValues, {
+              name: enriched.basic_profile?.name || "Unknown",
+              currentTitle: currentPos?.title || enriched.basic_profile?.headline || "",
+              currentCompany: currentPos?.company_name || "",
+              skills: enriched.skills?.professional_network_skills || [],
+              experience: [
+                ...(Array.isArray(enriched.experience?.employment_details?.current) 
+                  ? enriched.experience.employment_details.current 
+                  : []).map((e: any) => ({ title: e.title, company: e.company_name, description: e.description })),
+                ...(Array.isArray(enriched.experience?.employment_details?.past) 
+                  ? enriched.experience.employment_details.past 
+                  : []).map((e: any) => ({ title: e.title, company: e.company_name, description: e.description }))
+              ],
+              education: (Array.isArray(enriched.education?.schools) 
+                ? enriched.education.schools 
+                : []).map((e: any) => ({ school: e.school, degree: e.degree || "" })),
             });
-
-            candidatesWithScores.push({
-              ...enriched,
-              valueScore: scoreResult.score,
-              valueReasoning: scoreResult.reasoning,
-            });
-          } catch (scoreError) {
-            console.error("Error scoring candidate:", scoreError);
-            candidatesWithScores.push({ ...enriched, valueScore: 0 });
           }
-        } else {
-          candidatesWithScores.push({ ...enriched, valueScore: 0 });
+
+          // Map to frontend 'Candidate' interface
+          return {
+            id: enriched.crustdata_person_id || Math.random().toString(36).substring(7),
+            name: enriched.basic_profile?.name || "Unknown Candidate",
+            currentTitle: currentPos?.title || enriched.basic_profile?.headline || "N/A",
+            currentCompany: currentPos?.company_name || "",
+            location: enriched.basic_profile?.location 
+              ? `${enriched.basic_profile.location.city || ""}${enriched.basic_profile.location.city && enriched.basic_profile.location.country ? ", " : ""}${enriched.basic_profile.location.country || ""}`
+              : "Unknown",
+            skills: enriched.skills?.professional_network_skills || [],
+            linkedin: enriched.social_handles?.professional_network_identifier?.profile_url || "",
+            valueScore: scoreResult.score,
+            valueReasoning: scoreResult.reasoning,
+            valueBreakdown: scoreResult.valueBreakdown,
+            experience: [
+              ...(Array.isArray(enriched.experience?.employment_details?.current) 
+                ? enriched.experience.employment_details.current 
+                : []).map((e: any) => ({ title: e.title, company: e.company_name, description: e.description })),
+              ...(Array.isArray(enriched.experience?.employment_details?.past) 
+                ? enriched.experience.employment_details.past 
+                : []).map((e: any) => ({ title: e.title, company: e.company_name, description: e.description }))
+            ],
+            education: (Array.isArray(enriched.education?.schools) 
+              ? enriched.education.schools 
+              : []).map((e: any) => ({ school: e.school, degree: e.degree || "" })),
+          };
+        } catch (error) {
+          console.error("Error processing candidate:", error);
+          return null;
         }
-      }
+      });
+
+      const batchResults = await Promise.all(batchPromises);
+      candidatesWithScores.push(...(batchResults.filter(c => c !== null) as CandidateWithScore[]));
     }
 
     // Step 6: Sort by value score (descending) and assign ranks
@@ -102,54 +119,13 @@ export async function POST(request: NextRequest) {
       candidate.rank = index + 1;
     });
 
-    // Step 7: Save search and candidates to database
-    let searchId: string | undefined;
-    if (userId) {
-      const search = await prisma.search.create({
-        data: {
-          userId,
-          chatQuery: query,
-          filters,
-          status: "completed",
-        },
-      });
-      searchId = search.id;
-
-      // Save top 50 candidates
-      for (const candidate of candidatesWithScores) {
-        await prisma.candidate.create({
-          data: {
-            searchId: searchId,
-            crustPersonId: candidate.id,
-            name: candidate.name?.full_name || `${candidate.name?.first_name || ""} ${candidate.name?.last_name || ""}`.trim(),
-            email: candidate.email?.[0],
-            phone: candidate.phone?.[0],
-            currentTitle: candidate.current_title,
-            currentCompany: candidate.current_company,
-            location: candidate.location
-              ? `${candidate.location.city || ""}, ${candidate.location.country || ""}`.trim()
-              : undefined,
-            linkedinUrl: candidate.linkedin,
-            experience: candidate.experience,
-            education: candidate.education,
-            skills: candidate.skills || [],
-            enrichedData: candidate,
-            valueScore: candidate.valueScore,
-            valueReasoning: candidate.valueReasoning,
-            rank: candidate.rank,
-          },
-        });
-      }
-    }
-
-    // Step 8: Return top 5 candidates
+    // Step 7: Return top 5 candidates
     const top5 = candidatesWithScores.slice(0, 5);
 
     return NextResponse.json({
       candidates: top5,
       total: candidatesWithScores.length,
       explanation,
-      searchId,
     });
   } catch (error) {
     console.error("Error in /api/search:", error);

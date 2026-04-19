@@ -4,37 +4,46 @@ const CRUST_BASE_URL = "https://api.crustdata.com";
 
 // Types for Crust Data API responses
 export interface CrustPerson {
-  id: string;
-  name?: {
+  crustdata_person_id: string;
+  basic_profile: {
+    name: string;
     first_name?: string;
     last_name?: string;
-    full_name?: string;
+    headline?: string;
+    summary?: string;
+    location?: {
+      country: string;
+      city?: string;
+      state?: string;
+    };
   };
-  email?: string[];
-  phone?: string[];
-  location?: {
-    country?: string;
-    city?: string;
-    state?: string;
+  experience?: {
+    employment_details: {
+      current: Array<{
+        title: string;
+        company_name: string;
+        description?: string;
+        start_date?: string;
+      }>;
+      past: Array<{
+        title: string;
+        company_name: string;
+        description?: string;
+        start_date?: string;
+        end_date?: string;
+      }>;
+    };
   };
-  current_title?: string;
-  current_company?: string;
-  linkedin?: string;
-  skills?: string[];
-  experience?: Array<{
-    title: string;
-    company: string;
-    start_date?: string;
-    end_date?: string;
-    description?: string;
-  }>;
-  education?: Array<{
-    school: string;
-    degree: string;
-    field_of_study?: string;
-    start_date?: string;
-    end_date?: string;
-  }>;
+  skills?: {
+    professional_network_skills: string[];
+  };
+  education?: {
+    schools?: Array<{
+      school: string;
+      degree?: string;
+      field_of_study?: string;
+    }>;
+  };
   [key: string]: any;
 }
 
@@ -74,8 +83,9 @@ export class CrustDataService {
       this.client = axios.create({
         baseURL: CRUST_BASE_URL,
         headers: {
-          "X-API-Key": apiKey || process.env.CRUST_DATA_API_KEY,
+          "Authorization": `Bearer ${apiKey || process.env.CRUST_DATA_API_KEY}`,
           "Content-Type": "application/json",
+          "x-api-version": "2025-11-01",
         },
       });
     }
@@ -95,24 +105,37 @@ export class CrustDataService {
    * @returns Search results with person data
    */
   async searchPeople(
-    filters: Record<string, any>,
+    filters: any,
     limit = 50
   ): Promise<CrustSearchResponse> {
     try {
       const client = this.ensureClient();
-      const response = await client.post<CrustSearchResponse>(
+      // Ensure we extract the nested filters object if it was wrapped by OpenAI
+      const filterBody = filters.filters || filters;
+      
+      console.log("Searching Crust Data with payload:", JSON.stringify({ filters: filterBody, limit }, null, 2));
+
+      const response = await client.post(
         "/person/search",
         {
-          ...filters,
+          filters: filterBody,
           limit,
         }
       );
-      return response.data;
+
+      // Documentation says results are in 'profiles'
+      return {
+        data: response.data.profiles || [],
+        meta: {
+          total: response.data.total_count,
+        }
+      };
     } catch (error) {
       console.error("Error in Crust searchPeople:", error);
       if (axios.isAxiosError(error)) {
+        console.error("Crust Error Details:", JSON.stringify(error.response?.data, null, 2));
         throw new Error(
-          `Crust Data search failed: ${error.response?.data?.message || error.message}`
+          `Crust Data search failed: ${error.response?.data?.error?.message || error.response?.data?.message || error.message}`
         );
       }
       throw error;
@@ -121,21 +144,37 @@ export class CrustDataService {
 
   /**
    * Enrich a single person's profile using the Crust Data Enrichment API
-   * @param personId - The person's ID from Crust Data
+   * @param personId - The person's ID (or LinkedIn URL)
    * @returns Enriched person data
    */
   async enrichPerson(personId: string): Promise<CrustEnrichedPerson> {
     try {
       const client = this.ensureClient();
-      const response = await client.get<CrustEnrichedPerson>(
-        `/person/${personId}/enrich`
+      
+      // If the ID looks like a URL, use it directly in the documented POST endpoint
+      const isUrl = personId.startsWith("http");
+      
+      const payload = isUrl 
+        ? { professional_network_profile_urls: [personId] }
+        : { business_emails: [personId] }; // Fallback to email if not URL
+
+      const response = await client.post(
+        "/person/enrich",
+        payload
       );
-      return response.data;
+
+      // Documented response has matches array
+      const match = response.data.matches?.[0];
+      if (!match) {
+        throw new Error("No match found for enrichment");
+      }
+      
+      return match.person_data;
     } catch (error) {
       console.error("Error in Crust enrichPerson:", error);
       if (axios.isAxiosError(error)) {
         throw new Error(
-          `Crust Data enrichment failed: ${error.response?.data?.message || error.message}`
+          `Crust Data enrichment failed: ${error.response?.data?.error?.message || error.response?.data?.message || error.message}`
         );
       }
       throw error;
@@ -168,11 +207,17 @@ export class CrustDataService {
   async fetchCompanyInfo(url: string): Promise<CrustWebFetchResponse> {
     try {
       const client = this.ensureClient();
-      const response = await client.post<CrustWebFetchResponse>(
-        "/web/fetch",
-        { url }
+      const response = await client.post<CrustWebFetchResponse[]>(
+        "/web/enrich/live",
+        { urls: [url] }
       );
-      return response.data;
+      
+      // The endpoint returns an array of result objects
+      if (Array.isArray(response.data) && response.data.length > 0) {
+        return response.data[0];
+      }
+      
+      throw new Error("No content returned from Web Fetch API");
     } catch (error) {
       console.error("Error in Crust fetchCompanyInfo:", error);
       if (axios.isAxiosError(error)) {

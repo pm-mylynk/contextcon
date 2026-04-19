@@ -43,11 +43,20 @@ const config: Config = {
           DEFAULT: "hsl(var(--card))",
           foreground: "hsl(var(--card-foreground))",
         },
+        surface: {
+          low: "hsl(var(--surface-low))",
+          lowest: "hsl(var(--surface-lowest))",
+          high: "hsl(var(--surface-high))",
+        },
       },
       borderRadius: {
+        xl: "12px",
         lg: "var(--radius)",
         md: "calc(var(--radius) - 2px)",
         sm: "calc(var(--radius) - 4px)",
+      },
+      backgroundImage: {
+        "primary-gradient": "var(--primary-gradient)",
       },
     },
   },
