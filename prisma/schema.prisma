@@ -1,0 +1,94 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  name      String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Organization & Values
+  organization   String?
+  companyWebsite String?
+  companyValues  CompanyValue[]
+
+  // Search History
+  searches Search[]
+}
+
+model CompanyValue {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  source    String   // "website" | "document"
+  sourceUrl String?
+  title     String
+  content   String   @db.Text
+  extractedAt DateTime @default(now())
+  createdAt DateTime @default(now())
+}
+
+model Search {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // Search Query (from Chat)
+  chatQuery   String   @db.Text
+  filters     Json     // Store the structured filters from AI
+
+  // Status
+  status      String   // "processing" | "completed" | "failed"
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  candidates  Candidate[]
+}
+
+model Candidate {
+  id            String   @id @default(cuid())
+  searchId      String
+  search        Search   @relation(fields: [searchId], references: [id], onDelete: Cascade)
+
+  // Raw Data from Crust Search
+  crustPersonId String?  @unique
+  name          String
+  email         String?
+  phone         String?
+
+  // Profile Data
+  currentTitle  String?
+  currentCompany String?
+  location      String?
+  linkedinUrl   String?
+  experience    Json?    // Parsed experience
+  education     Json?    // Parsed education
+  skills        String[] // Extracted skills
+
+  // Enriched Data
+  enrichedData  Json?    // Full enrichment response
+
+  // Value Match Scoring
+  valueScore    Float?   // 0-1 score from GPT-4
+  valueReasoning String? @db.Text // AI explanation of match
+
+  // Ranking
+  rank          Int?     // Position in sorted results
+
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([searchId, rank])
+  @@index([valueScore])
+}
